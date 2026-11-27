@@ -64,6 +64,10 @@ Find this monitor useful? A small tip in TFUEL or TDROP keeps it maintained. Sen
 
 `0x7f8bfe86d8ab93aaebef4d6bdde42019107b0ccf`
 
+## License
+
+[MIT](LICENSE) – free to use, modify and share.
+
 ---
 
 Not affiliated with or endorsed by Theta Labs.
