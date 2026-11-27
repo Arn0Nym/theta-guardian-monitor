@@ -11,14 +11,33 @@ A desktop dashboard for **your own Theta Guardian Nodes**, running as a Claude A
 
 Everything it runs on your servers is read-only. Your settings stay on your computer.
 
-## Requirements
+There are two editions with the same interface:
+
+| Edition | For whom | Get it |
+|---|---|---|
+| **Desktop app** (standalone) | anyone, no Claude account needed | installers on the [Releases page](https://github.com/Arn0Nym/theta-guardian-monitor/releases) |
+| **Claude Artifact** | Claude users | publish [`guardian-monitor.html`](guardian-monitor.html) in your own Claude account |
+
+## Desktop app (no Claude needed)
+
+1. Download the installer for your system from the [latest release](https://github.com/Arn0Nym/theta-guardian-monitor/releases): Windows `.msi`/`-setup.exe`, macOS `.dmg` (Apple silicon or Intel), Linux `.AppImage`/`.deb`/`.rpm`.
+2. Install and open **Theta Guardian Monitor**. The builds are not code-signed yet: on Windows choose *More info → Run anyway* in SmartScreen; on macOS right-click the app → *Open* (or run `xattr -cr "/Applications/Theta Guardian Monitor.app"` once).
+3. Open **Settings**, add your node(s) – or use **Import from file…** – and click **Save and check**.
+
+You need `ssh` (OpenSSH) on your computer – built into Windows 10/11, macOS and Linux – and key-based login to each server. The app starts `ssh` directly, without a shell, and passes the read-only check script over stdin. Its source lives in [`desktop/`](desktop): a [Tauri](https://tauri.app) shell whose UI is generated from `guardian-monitor.html` by `desktop/scripts/build-ui.mjs`, so both editions stay identical.
+
+Build it yourself: install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), then in `desktop/` run `npm install`, `npx tauri icon app-icon.png` and `npm run build`.
+
+## Claude Artifact edition
+
+### Requirements
 
 - The [Claude desktop app](https://claude.ai/download) (Windows or macOS), signed in to your own account
 - `ssh` on your computer, with key-based login to each server (passwords are not supported; the app runs ssh in batch mode)
 - On each server: a running Theta Guardian Node with RPC enabled on `127.0.0.1` (default port `16888`), plus `curl`
 - Optional on the server: `python3` (for Stake, Network Stake and Staker's Balance) and passwordless `sudo` if your log or tmux session belongs to another user
 
-## Install
+### Install
 
 Live checks need the app's *full access* permission, and Claude grants that only to artifacts from your own account. So publish your own copy instead of opening someone else's link:
 

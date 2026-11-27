@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window: core APIs only. The app's own commands (run_check, local_processes, platform, home_dir) are registered in lib.rs.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

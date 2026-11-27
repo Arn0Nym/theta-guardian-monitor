@@ -1,0 +1,16 @@
+{
+  "name": "theta-guardian-monitor-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Standalone desktop build of the Theta Guardian Monitor (Tauri)",
+  "license": "MIT",
+  "scripts": {
+    "sync-ui": "node scripts/build-ui.mjs",
+    "tauri": "tauri",
+    "dev": "node scripts/build-ui.mjs && tauri dev",
+    "build": "node scripts/build-ui.mjs && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

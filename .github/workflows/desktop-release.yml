@@ -1,0 +1,91 @@
+name: Desktop release
+
+# Builds the standalone Theta Guardian Monitor for Windows, macOS and Linux and attaches the
+# installers to a draft GitHub release. Start it by pushing a tag like desktop-v1.0.0
+# (the version must match desktop/src-tauri/tauri.conf.json) or manually from the Actions tab.
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Generate UI and icons
+        working-directory: desktop
+        run: npm install && node scripts/build-ui.mjs && npx tauri icon app-icon.png
+      - name: Backend tests
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+          - platform: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./desktop/src-tauri -> target"
+
+      - name: Generate UI and icons
+        working-directory: desktop
+        run: npm install && node scripts/build-ui.mjs && npx tauri icon app-icon.png
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          tauriScript: npx tauri
+          tagName: desktop-v__VERSION__
+          releaseName: "Theta Guardian Monitor Desktop v__VERSION__"
+          releaseBody: |
+            Standalone desktop app – no Claude account needed. Checks your own Theta Guardian Nodes over SSH (home or cloud).
+
+            **Download**
+            - Windows: `.msi` or `-setup.exe`
+            - macOS: `.dmg` (`aarch64` = Apple silicon, `x64` = Intel)
+            - Linux: `.AppImage`, `.deb` or `.rpm`
+
+            The builds are not code-signed yet. Windows SmartScreen may warn: choose *More info → Run anyway*. On macOS, open the app with right-click → *Open*, or run `xattr -cr "/Applications/Theta Guardian Monitor.app"` once.
+
+            Requires `ssh` (OpenSSH) on your computer and key-based login to your servers. See the README for setup.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
