@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "name": "GN Home",
+      "host": "user@192.168.1.50",
+      "port": "22",
+      "key": "~/.ssh/id_ed25519",
+      "jump": "",
+      "run": "systemd",
+      "service": "theta-guardian",
+      "rpc": "16888",
+      "data": "/home/user/guardian_mainnet",
+      "log": "journal",
+      "tsess": "",
+      "tuser": "",
+      "tdir": ""
+    },
+    {
+      "name": "GN Cloud",
+      "host": "ubuntu@203.0.113.10",
+      "port": "22",
+      "key": "~/.ssh/gcp_guardian",
+      "jump": "",
+      "run": "docker",
+      "service": "theta-guardian",
+      "rpc": "16888",
+      "data": "/home/ubuntu",
+      "log": "docker",
+      "tsess": "",
+      "tuser": "",
+      "tdir": ""
+    }
+  ]
+}

@@ -1,0 +1,1081 @@
+<title>Guardian Node Monitor</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+/* Layout: operator console – top bar with node picker, verdict banner, signal tiles, detail tables, log; plus a dark compact view. */
+:root {
+  --bg: #f3f5f6; --panel: #ffffff; --line: #d9e0e3; --fg: #15232a; --muted: #5b6d75;
+  --accent: #1f6f8b; --accent-soft: #e2eff4;
+  --ok: #1d7a4c; --ok-soft: #e1f3e9; --warn: #a3620a; --warn-soft: #fbefd9; --bad: #b3261e; --bad-soft: #fbe3e1;
+  --code-bg: #eef2f4;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+  --c-bg: #1b2440; --c-tile: #243052; --c-fg: #eef1fa; --c-muted: #9aa7d0; --c-cyan: #3fd2c7; --c-orange: #f2902b; --c-line: #2e3b63;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f171b; --panel: #162229; --line: #263840; --fg: #e3ecef; --muted: #8fa4ad;
+  --accent: #5fb3d0; --accent-soft: #19323d;
+  --ok: #5cc98f; --ok-soft: #133426; --warn: #e8a64a; --warn-soft: #3a2a12; --bad: #f2827a; --bad-soft: #3d1a18;
+  --code-bg: #0c1317; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f171b; --panel: #162229; --line: #263840; --fg: #e3ecef; --muted: #8fa4ad;
+  --accent: #5fb3d0; --accent-soft: #19323d;
+  --ok: #5cc98f; --ok-soft: #133426; --warn: #e8a64a; --warn-soft: #3a2a12; --bad: #f2827a; --bad-soft: #3d1a18;
+  --code-bg: #0c1317; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--f-body); }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 18px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 20px; }
+h1, h2 { font-family: var(--f-display); font-weight: 600; text-wrap: balance; margin: 0; }
+h1 { font-size: 1.5rem; letter-spacing: -0.01em; }
+h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 500; }
+code, pre { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--f-mono); }
+header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
+header .id { display: grid; gap: 2px; min-width: 0; }
+header .id small { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+button { font: 500 0.9rem var(--f-body); border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); padding: 8px 14px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: 0.55; cursor: default; }
+label.auto { display: flex; gap: 6px; align-items: center; font-size: 0.88rem; color: var(--muted); }
+
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topbar .left { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+select { font: 500 0.88rem var(--f-body); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); max-width: 100%; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.seg button { border: 0; border-radius: 0; padding: 5px 12px; font-size: 0.82rem; background: transparent; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.iconbtn { padding: 5px 12px; font-size: 0.82rem; }
+
+.verdict { display: flex; gap: 16px; align-items: center; padding: 18px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+.verdict .lamp { width: 18px; height: 18px; border-radius: 50%; flex: none; background: var(--muted); box-shadow: 0 0 0 5px var(--code-bg); }
+.verdict.ok { background: var(--ok-soft); border-color: transparent; } .verdict.ok .lamp { background: var(--ok); box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 22%, transparent); }
+.verdict.warn { background: var(--warn-soft); border-color: transparent; } .verdict.warn .lamp { background: var(--warn); box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 22%, transparent); }
+.verdict.bad { background: var(--bad-soft); border-color: transparent; } .verdict.bad .lamp { background: var(--bad); box-shadow: 0 0 0 5px color-mix(in srgb, var(--bad) 22%, transparent); }
+.verdict .txt { display: grid; gap: 2px; min-width: 0; }
+.verdict strong { font-family: var(--f-display); font-size: 1.25rem; font-weight: 600; }
+.verdict span { color: var(--muted); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) { .busy .lamp { animation: pulse 1.1s ease-in-out infinite; } }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.tile .k { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.tile .v { font-family: var(--f-display); font-size: 1.35rem; font-weight: 600; overflow-wrap: anywhere; }
+.tile .s { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; width: fit-content; background: var(--code-bg); color: var(--muted); }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.chip.ok { background: var(--ok-soft); color: var(--ok); } .chip.warn { background: var(--warn-soft); color: var(--warn); } .chip.bad { background: var(--bad-soft); color: var(--bad); }
+
+.eta { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; }
+.eta .big { font: 600 2rem/1.1 var(--f-display); font-variant-numeric: tabular-nums; }
+.eta .lbl { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.eta .side { display: grid; gap: 6px; min-width: 0; }
+.eta .progress { height: 10px; border-radius: 5px; background: var(--code-bg); overflow: hidden; }
+.eta .progress i { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
+@media (max-width: 560px) { .eta { grid-template-columns: 1fr; } }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+section { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+td { padding: 8px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+tr:first-child td { border-top: 0; }
+td:first-child { color: var(--muted); white-space: nowrap; width: 42%; }
+td:last-child { font-family: var(--f-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bar { height: 8px; border-radius: 4px; background: var(--code-bg); overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+svg.spark { width: 100%; height: 64px; display: block; }
+pre.log { margin: 0; padding: 12px 14px; font-size: 0.78rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); color: var(--fg); border-radius: 10px; max-height: 340px; overflow: auto; }
+.cmd { display: grid; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.cmd:first-child { border-top: 0; }
+.cmd .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.cmd code { display: block; font-size: 0.8rem; background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd button { padding: 4px 10px; font-size: 0.8rem; }
+.note { font-size: 0.85rem; color: var(--muted); max-width: 72ch; margin: 0; }
+.banner { padding: 12px 16px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-weight: 500; }
+.gate { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 12px; }
+details.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+summary { cursor: pointer; font-weight: 500; }
+textarea { font: 0.8rem var(--f-mono); width: 100%; box-sizing: border-box; min-height: 110px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+
+.settings { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 16px; }
+.settings .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.settings h2 { font-size: 1.05rem; text-transform: none; letter-spacing: 0; color: var(--fg); font-weight: 600; }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 14px; margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); min-width: 0; }
+legend { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 0 6px; }
+.field { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); min-width: 0; align-content: start; }
+.field input, .field select { font: 0.9rem var(--f-mono); padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); width: 100%; box-sizing: border-box; }
+.field small { font-size: 0.78rem; }
+.field.err input { border-color: var(--bad); }
+.field .msg { color: var(--bad); font-size: 0.78rem; }
+.preview { font-size: 0.78rem; }
+
+.donate { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+.donate .qrbox { width: 112px; flex: none; background: #ffffff; border-radius: 8px; padding: 4px; line-height: 0; }
+.donate .qrbox svg { width: 100%; height: auto; display: block; }
+.donate .txt { display: grid; gap: 6px; min-width: 0; flex: 1 1 260px; }
+.donate strong { font-family: var(--f-display); font-size: 1.05rem; }
+.donate code { font-size: 0.82rem; overflow-wrap: anywhere; }
+
+/* Compact view: deliberately dark only, modelled on a desktop node window */
+body.compact { background: var(--c-bg); }
+body.compact .full { display: none !important; }
+body:not(.compact) .compactview { display: none !important; }
+body.compact .seg, body.compact .topbar select, body.compact .iconbtn { background: var(--c-tile); border-color: var(--c-line); color: var(--c-fg); }
+body.compact .topbar label.auto { color: var(--c-muted); }
+body.compact .seg button { color: var(--c-muted); }
+body.compact .seg button[aria-pressed="true"] { background: var(--c-line); color: var(--c-fg); }
+body.compact .settings, body.compact .donate { --fg: var(--c-fg); --muted: var(--c-muted); --line: var(--c-line); --bg: var(--c-bg); --panel: var(--c-tile); --code-bg: var(--c-bg); background: var(--c-tile); border-color: var(--c-line); color: var(--c-fg); color-scheme: dark; }
+.compactview { max-width: 500px; width: 100%; margin: 0 auto; display: grid; gap: 14px; color: var(--c-fg); color-scheme: dark; }
+.cv-head { display: grid; justify-items: center; gap: 10px; padding-block: 8px 6px; text-align: center; }
+.cv-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cv-brand svg { width: 46px; height: 46px; flex: none; }
+.cv-brand b { display: block; font: 600 1.55rem/1 var(--f-display); letter-spacing: 0.16em; text-align: left; overflow-wrap: anywhere; }
+.cv-brand small { display: block; font: 500 0.78rem/1.4 var(--f-display); letter-spacing: 0.3em; color: var(--c-cyan); text-align: left; }
+.cv-addr { font: 500 0.92rem var(--f-mono); overflow-wrap: anywhere; }
+.cv-state { display: inline-flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--c-muted); }
+.cv-state i { width: 9px; height: 9px; border-radius: 50%; background: var(--c-muted); }
+.cv-state.ok i { background: #4fd08a; } .cv-state.warn i { background: #f2b544; } .cv-state.bad i { background: #f2756b; }
+.cv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cv-tile { background: var(--c-tile); padding: 16px 12px; display: grid; justify-items: center; gap: 6px; text-align: center; min-width: 0; }
+.cv-tile .k { color: var(--c-muted); font-size: 0.95rem; }
+.cv-tile .v { display: flex; align-items: center; gap: 8px; font: 500 1.5rem/1.2 var(--f-body); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; justify-content: center; }
+.cv-tile .s { color: var(--c-muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.cv-wide { grid-column: 1 / -1; }
+.cv-wide .progress { width: 100%; height: 8px; border-radius: 4px; background: var(--c-bg); overflow: hidden; }
+.cv-wide .progress i { display: block; height: 100%; background: var(--c-cyan); }
+.coin { width: 20px; height: 20px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; font: 700 0.7rem var(--f-body); color: var(--c-bg); }
+.coin.th { background: var(--c-cyan); } .coin.tf { background: var(--c-orange); }
+.cv-act { background: var(--c-tile); padding: 16px 16px 8px; display: grid; gap: 4px; }
+.cv-act h3 { margin: 0 0 6px; text-align: center; font: 500 0.95rem var(--f-body); color: var(--c-muted); }
+.cv-act .row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--c-line); font-size: 0.9rem; }
+.cv-act .row:first-of-type { border-top: 0; }
+.cv-act .row span:first-child { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.cv-act .row span:last-child { color: var(--c-muted); white-space: nowrap; font-size: 0.82rem; }
+.cv-foot { display: flex; justify-content: center; gap: 12px; align-items: center; color: var(--c-muted); font-size: 0.82rem; flex-wrap: wrap; text-align: center; }
+.cv-foot button { background: var(--c-tile); border-color: var(--c-line); color: var(--c-fg); }
+@media (max-width: 420px) { .cv-tile .v { font-size: 1.2rem; } }
+
+/* Multi-node view: compact cards in columns, one card can expand to full width */
+body.multi { background: var(--c-bg); }
+body.multi .full, body.multi .compactview { display: none !important; }
+body:not(.multi) .multiview { display: none !important; }
+body.multi .seg, body.multi .topbar select, body.multi .iconbtn { background: var(--c-tile); border-color: var(--c-line); color: var(--c-fg); }
+body.multi .topbar label.auto { color: var(--c-muted); }
+body.multi .seg button { color: var(--c-muted); }
+body.multi .seg button[aria-pressed="true"] { background: var(--c-line); color: var(--c-fg); }
+body.multi .settings, body.multi .donate { --fg: var(--c-fg); --muted: var(--c-muted); --line: var(--c-line); --bg: var(--c-bg); --panel: var(--c-tile); --code-bg: var(--c-bg); background: var(--c-tile); border-color: var(--c-line); color: var(--c-fg); color-scheme: dark; }
+.multiview { display: grid; gap: 14px; color: var(--c-fg); color-scheme: dark; }
+.mv-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mv-head h1 { font-size: 1.3rem; letter-spacing: 0.08em; }
+.mv-head .net { color: var(--c-muted); font-size: 0.88rem; }
+.mv-head button { background: var(--c-tile); border-color: var(--c-line); color: var(--c-fg); }
+.mv-head label.auto { color: var(--c-muted); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; align-items: start; }
+.ncard { background: var(--c-tile); border: 1px solid var(--c-line); display: grid; gap: 12px; padding: 14px; min-width: 0; }
+.ncard.open { grid-column: 1 / -1; }
+.ncard .top { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.ncard .nm { display: grid; gap: 2px; min-width: 0; }
+.ncard .nm b { font: 600 1.05rem var(--f-display); letter-spacing: 0.12em; overflow-wrap: anywhere; }
+.ncard .nm small { color: var(--c-muted); font: 0.78rem var(--f-mono); overflow-wrap: anywhere; }
+.ncard .top button { background: var(--c-bg); border-color: var(--c-line); color: var(--c-fg); padding: 4px 10px; font-size: 0.8rem; white-space: nowrap; }
+.ncard .mini { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ncard.open .mini { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.ncard .m { background: var(--c-bg); padding: 9px 10px; display: grid; gap: 2px; min-width: 0; text-align: center; }
+.ncard .m .k { color: var(--c-muted); font-size: 0.76rem; }
+.ncard .m .v { font: 500 1.08rem var(--f-body); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ncard .m .s { color: var(--c-muted); font-size: 0.74rem; overflow-wrap: anywhere; }
+.ncard .acts { display: grid; }
+.ncard .acts .row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--c-line); font-size: 0.84rem; }
+.ncard .acts .row:first-child { border-top: 0; }
+.ncard .acts .row span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ncard .acts .row span:last-child { color: var(--c-muted); white-space: nowrap; font-size: 0.78rem; }
+.ncard pre.full-log { display: none; margin: 0; padding: 10px 12px; background: var(--c-bg); color: var(--c-fg); font-size: 0.76rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 460px; overflow: auto; }
+.ncard.open pre.full-log { display: block; }
+.ncard.open .acts { display: none; }
+.mv-empty { background: var(--c-tile); padding: 20px; color: var(--c-muted); }
+</style>
+
+<div class="wrap">
+  <div class="topbar">
+    <div class="left">
+      <label for="nodeSel" class="auto">Node</label>
+      <select id="nodeSel"></select>
+      <button type="button" class="iconbtn" id="openSettings">Settings</button>
+    </div>
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" id="vFull" aria-pressed="true">Detailed</button>
+      <button type="button" id="vCompact" aria-pressed="false">Compact</button>
+      <button type="button" id="vMulti" aria-pressed="false">All nodes</button>
+    </div>
+  </div>
+
+  <!-- ===== Multi-node view ===== -->
+  <div class="multiview">
+    <div class="mv-head">
+      <div><h1>ALL GUARDIAN NODES</h1><div class="net" id="mNet">Network Stake appears after the first check.</div></div>
+      <div class="actions"><label class="auto"><input type="checkbox" id="mAuto" checked> every 60 s</label><button type="button" id="mRefresh">Check all</button></div>
+    </div>
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <!-- ===== Settings ===== -->
+  <div class="settings" id="settings" hidden>
+    <div class="head">
+      <h2>Settings</h2>
+      <div class="actions">
+        <select id="sNodeSel" aria-label="Node to edit"></select>
+        <button type="button" id="sNew">Add node</button>
+        <button type="button" id="sDel" class="danger">Remove</button>
+        <button type="button" id="sClose">Close</button>
+      </div>
+    </div>
+    <p class="note">Each Guardian Node is queried from this computer over SSH, whether it runs at home or in the cloud. The query is read-only. Settings stay on this computer and are never uploaded.</p>
+    <div class="banner" id="sConfirm" hidden></div>
+    <form id="sForm" novalidate>
+      <div style="display:grid;gap:14px">
+        <fieldset>
+          <legend>Node</legend>
+          <label class="field" for="f_name">Display name<input type="text" id="f_name" placeholder="e.g. GN Frankfurt"></label>
+        </fieldset>
+        <fieldset>
+          <legend>SSH connection</legend>
+          <label class="field" for="f_host">Target (user@host or SSH alias)<input type="text" id="f_host" placeholder="ubuntu@203.0.113.10"><small>IP address, DNS name or an alias from your SSH config</small></label>
+          <label class="field" for="f_port">Port<input type="text" id="f_port" inputmode="numeric" placeholder="22"></label>
+          <label class="field" for="f_key">Private key file (optional)<input type="text" id="f_key" placeholder="~/.ssh/id_ed25519"><small>Leave empty if ssh-agent or your SSH config supplies the key</small></label>
+          <label class="field" for="f_jump">Jump host (optional)<input type="text" id="f_jump" placeholder="admin@bastion.example.com:22"><small>For cloud nodes behind a bastion host</small></label>
+        </fieldset>
+        <fieldset>
+          <legend>Guardian Node on the server</legend>
+          <label class="field" for="f_run">Runs as<select id="f_run"><option value="systemd">systemd service</option><option value="docker">Docker container</option><option value="process">plain process</option></select></label>
+          <label class="field" for="f_service">Service / container name<input type="text" id="f_service" placeholder="theta-guardian"><small>For “plain process”: a pgrep pattern, e.g. theta start</small></label>
+          <label class="field" for="f_rpc">RPC port on the server<input type="text" id="f_rpc" inputmode="numeric" placeholder="16888"></label>
+          <label class="field" for="f_data">Data directory (for disk usage)<input type="text" id="f_data" placeholder="/home/ubuntu/guardian_mainnet"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Log</legend>
+          <label class="field" for="f_log">Source<select id="f_log"><option value="journal">journalctl (systemd)</option><option value="tmux">tmux session</option><option value="docker">docker logs</option><option value="none">no log</option></select></label>
+          <label class="field" for="f_tsess">tmux session<input type="text" id="f_tsess" placeholder="theta"></label>
+          <label class="field" for="f_tuser">tmux runs as user (optional)<input type="text" id="f_tuser" placeholder="empty = SSH user"><small>Needs passwordless sudo for this command</small></label>
+          <label class="field" for="f_tdir">TMUX_TMPDIR (optional)<input type="text" id="f_tdir" placeholder="/run/theta"></label>
+        </fieldset>
+      </div>
+      <div class="actions" style="margin-top:14px">
+        <button type="submit" class="primary" id="sSave">Save and check</button>
+        <span class="note" id="sMsg"></span>
+      </div>
+    </form>
+    <details class="box">
+      <summary>Show the command this computer runs</summary>
+      <p class="note">Locally, only this ssh call is started. The script below runs on the server and only reads.</p>
+      <pre class="log preview" id="sPreview"></pre>
+    </details>
+    <details class="box">
+      <summary>Export or import settings</summary>
+      <p class="note">Back up as JSON or move to another computer. Keys are not included, only their file paths.</p>
+      <textarea id="sJson" aria-label="Settings as JSON"></textarea>
+      <div class="actions"><button type="button" id="sExport">Export</button><button type="button" id="sCopyJson">Copy</button><button type="button" id="sImport">Import pasted JSON</button><label class="iconbtn" for="sFile" style="cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:8px 14px;font-weight:500">Import from file…</label><input type="file" id="sFile" accept=".json,application/json" hidden><span class="note" id="sJsonMsg"></span></div>
+    </details>
+  </div>
+
+  <!-- ===== Compact view ===== -->
+  <div class="compactview">
+    <div class="cv-head">
+      <div class="cv-brand">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="3" width="42" height="42" rx="9" fill="none" stroke="#3fd2c7" stroke-width="4"/><circle cx="24" cy="24" r="8" fill="#3fd2c7"/><path d="M24 9v6M24 33v6M9 24h6M33 24h6" stroke="#3fd2c7" stroke-width="3.5" stroke-linecap="round"/></svg>
+        <div><b id="cName">GUARDIAN</b><small>GUARDIAN NODE</small></div>
+      </div>
+      <div class="cv-addr" id="cAddr">–</div>
+      <div class="cv-state" id="cState"><i></i><span id="cStateT">Not checked yet</span></div>
+    </div>
+    <div class="cv-grid">
+      <div class="cv-tile"><div class="k">Stake</div><div class="v"><span class="coin th">θ</span><span id="cStake">–</span></div><div class="s" id="cStakeS">of network</div></div>
+      <div class="cv-tile"><div class="k">Network Stake</div><div class="v"><span class="coin th">θ</span><span id="cNet">–</span></div><div class="s" id="cNetS">Guardian Nodes</div></div>
+      <div class="cv-tile"><div class="k">Staker's Balance</div><div class="v"><span class="coin tf">T</span><span id="cBal">–</span></div><div class="s" id="cBalS">TFUEL</div></div>
+      <div class="cv-tile"><div class="k">Session Earnings</div><div class="v"><span class="coin tf">T</span><span id="cEarn">–</span></div><div class="s" id="cEarnS">TFUEL</div></div>
+      <div class="cv-tile"><div class="k">Guardian Peers</div><div class="v" id="cPeers">–</div><div class="s" id="cPeersS">connectivity</div></div>
+      <div class="cv-tile"><div class="k">Network Height</div><div class="v" id="cHeight">–</div><div class="s" id="cHeightS">Local finalized height</div></div>
+      <div class="cv-tile cv-wide" id="cEtaTile" hidden><div class="k">Estimated time to catch up</div><div class="v" id="cEta">–</div><div class="progress"><i id="cEtaBar" style="width:0%"></i></div><div class="s" id="cEtaS"></div></div>
+    </div>
+    <div class="cv-act">
+      <h3>Recent Activity</h3>
+      <div id="cAct"><div class="row"><span>No log lines yet</span><span></span></div></div>
+    </div>
+    <div class="cv-foot"><span id="cFoot">Not checked yet</span><button type="button" id="cRefresh">Check now</button></div>
+  </div>
+
+  <!-- ===== Detailed view ===== -->
+  <div class="full" style="display:contents">
+  <header>
+    <div class="id">
+      <h1 id="hName">Guardian Node</h1>
+      <small class="mono" id="hSub">No node set up yet</small>
+    </div>
+    <div class="actions">
+      <label class="auto"><input type="checkbox" id="auto" checked> every 60 s</label>
+      <button class="primary" id="refresh" type="button">Check now</button>
+    </div>
+  </header>
+
+  <div id="gate" class="gate" hidden>
+    <strong id="gateTitle">This monitor needs its desktop app.</strong>
+    <p class="note" id="gateText">Live checks start ssh on your computer, which only the installed app can do. Open this page in the Claude desktop app and install it there.</p>
+    <div class="actions"><button class="primary" id="install" type="button" hidden>Install as app</button></div>
+    <details class="box">
+      <summary>Without the app: paste a theta.GetStatus response</summary>
+      <p class="note">Open an SSH tunnel to the RPC port, call theta.GetStatus and paste the JSON output here. The matching commands appear under “Commands” once a node is set up.</p>
+      <textarea id="paste" placeholder='{"jsonrpc":"2.0","id":1,"result":{...}}'></textarea>
+      <div class="actions"><button type="button" id="evalPaste">Evaluate</button></div>
+    </details>
+  </div>
+
+  <div id="dupBanner" class="banner" hidden></div>
+
+  <div class="verdict" id="verdict">
+    <div class="lamp"></div>
+    <div class="txt"><strong id="vTitle">Not checked yet</strong><span id="vSub">Set up your Guardian Node under “Settings”.</span></div>
+  </div>
+
+  <div class="eta" id="etaBox" hidden>
+    <div><div class="lbl">Estimated time to catch up</div><div class="big" id="etaBig">–</div></div>
+    <div class="side">
+      <div class="progress" aria-hidden="true"><i id="etaBar" style="width:0%"></i></div>
+      <p class="note" id="etaText"></p>
+    </div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="k">Service</div><div class="v" id="tSvc">–</div><div class="s" id="tSvcS">is the node running?</div></div>
+    <div class="tile"><div class="k">Sync</div><div class="v" id="tSync">–</div><div class="s" id="tSyncS">theta.GetStatus</div></div>
+    <div class="tile"><div class="k">Behind chain</div><div class="v" id="tLag">–</div><div class="s" id="tLagS">age of the latest finalized block</div></div>
+    <div class="tile"><div class="k">Guardian Peers</div><div class="v" id="tPeers">–</div><div class="s" id="tPeersS">theta.GetPeers</div></div>
+    <div class="tile"><div class="k">Guardian votes</div><div class="v" id="tVote">–</div><div class="s" id="tVoteS">“local not ready” in log</div></div>
+  </div>
+
+  <div class="grid2">
+    <section>
+      <h2>Theta blockchain</h2>
+      <div class="panel"><table><tbody id="chainTbl"><tr><td>Network Height</td><td>–</td></tr></tbody></table></div>
+      <h2>Catch-up history</h2>
+      <div class="panel" style="padding:10px 14px">
+        <svg class="spark" id="spark" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="Time behind chain over time"></svg>
+        <p class="note" id="rate">The curve shows how far behind the chain the node is, across your checks.</p>
+      </div>
+    </section>
+    <section>
+      <h2>Server</h2>
+      <div class="panel"><table><tbody id="sysTbl"><tr><td>Data directory</td><td>–</td></tr></tbody></table></div>
+      <h2>This computer</h2>
+      <div class="panel"><table><tbody id="winTbl"><tr><td>Local Guardian Node process</td><td>–</td></tr></tbody></table></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Console (latest lines)</h2>
+    <pre class="log" id="log">No output yet.</pre>
+  </section>
+
+  <section>
+    <h2>Commands</h2>
+    <div class="panel" id="cmds"></div>
+    <p class="note">Never swap the snapshot while the node runs: stop the service cleanly, back up the snapshot files, then restart. Your Guardian Node key password never belongs in a form or a chat.</p>
+  </section>
+  </div>
+
+  <!-- ===== Donation ===== -->
+  <div class="donate">
+    <div class="qrbox" id="qr" aria-label="QR code of the donation address"></div>
+    <div class="txt">
+      <strong>Buy me a coffee</strong>
+      <p class="note">Find this monitor useful? A small tip in TFUEL or TDROP keeps it maintained. Send on Theta Mainnet only.</p>
+      <code id="donAddr">0x7f8bfe86d8ab93aaebef4d6bdde42019107b0ccf</code>
+      <div class="actions"><button type="button" id="donCopy">Copy address</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const DONATION = "0x7f8bfe86d8ab93aaebef4d6bdde42019107b0ccf";
+const LOC = "en-US";
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+const fmtInt = (n) => Number(n).toLocaleString(LOC);
+const fmtBytes = (b) => (b / 1024 ** 3).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " GiB";
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 90) return sec + " s";
+  if (sec < 5400) return Math.round(sec / 60) + " min";
+  if (sec < 172800) return (sec / 3600).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " h";
+  return (sec / 86400).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " days";
+}
+const tryJSON = (s) => { try { return JSON.parse(s); } catch (e) { return null; } };
+function copy(text, btn, fallbackEl) {
+  const label = btn.textContent;
+  navigator.clipboard.writeText(text).then(() => { btn.textContent = "Copied"; setTimeout(() => (btn.textContent = label), 1500); })
+    .catch(() => { if (fallbackEl) { const r = document.createRange(); r.selectNodeContents(fallbackEl); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } btn.textContent = "Selected – press Ctrl+C"; });
+}
+
+/* ================= Node profiles ================= */
+const BLANK = { id: "", name: "", host: "", port: "22", key: "", jump: "", run: "systemd", service: "theta-guardian", rpc: "16888", data: "", log: "journal", tsess: "", tuser: "", tdir: "" };
+let nodes = store.get("gn-nodes", []);
+let activeId = store.get("gn-active", nodes[0]?.id || "");
+if (!nodes.length) { // carry over the SSH target from the first version
+  const old = store.get("gn-cfg", null);
+  if (old?.host) { nodes = [{ ...BLANK, id: "n" + Date.now(), name: "My Guardian Node", host: old.host, key: old.key || "" }]; activeId = nodes[0].id; store.set("gn-nodes", nodes); store.set("gn-active", activeId); }
+}
+const active = () => nodes.find((n) => n.id === activeId) || null;
+
+// Validation keeps any field from injecting its own shell commands
+const RULES = {
+  name: [/^[^<>]{1,40}$/, "1–40 characters"],
+  host: [/^([A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+$/, "use user@host or an SSH alias"],
+  port: [/^\d{1,5}$/, "number 1–65535"],
+  key: [/^[^"'%&|<>^`$;\r\n]*$/, "no quotes or characters like & | ; $"],
+  jump: [/^(([A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+(:\d{1,5})?)?$/, "use user@host:port"],
+  service: [/^[A-Za-z0-9@._: -]{1,80}$/, "letters, digits, @ . _ : - and spaces"],
+  rpc: [/^\d{1,5}$/, "number 1–65535"],
+  data: [/^(\/[A-Za-z0-9._\/-]*)?$/, "absolute path, e.g. /srv/theta"],
+  tsess: [/^[A-Za-z0-9._-]*$/, "letters, digits, . _ -"],
+  tuser: [/^[a-z_][a-z0-9_-]*$|^$/, "Linux user name"],
+  tdir: [/^(\/[A-Za-z0-9._\/-]*)?$/, "absolute path"],
+};
+function validate(n) {
+  const errs = {};
+  for (const [k, [re, msg]] of Object.entries(RULES)) if (!re.test(String(n[k] ?? ""))) errs[k] = msg;
+  if (!errs.port && (+n.port < 1 || +n.port > 65535)) errs.port = "number 1–65535";
+  if (!errs.rpc && (+n.rpc < 1 || +n.rpc > 65535)) errs.rpc = "number 1–65535";
+  if (n.log === "tmux" && !n.tsess) errs.tsess = "required for tmux";
+  if (n.run === "process" && /[^A-Za-z0-9._ -]/.test(n.service)) errs.service = "pattern may only use letters, digits, . _ - and spaces";
+  return errs;
+}
+const q = (s) => "'" + String(s).replace(/'/g, "") + "'"; // values are validated; quoting on top
+
+/* ================= Command builder ================= */
+let platform = "win32", home = "";
+function sshArgs(n, extra = "") {
+  const key = n.key ? n.key.replace(/^~/, home || "~") : "";
+  return ["ssh", n.port && n.port !== "22" ? "-p " + n.port : "", key ? `-i "${key}" -o IdentitiesOnly=yes` : "", n.jump ? "-J " + n.jump : "", extra, n.host].filter(Boolean).join(" ");
+}
+function sshCommand(n) { return sshArgs(n, "-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new") + " bash -s"; }
+function remoteScript(n) {
+  const rpc = "http://127.0.0.1:" + n.rpc + "/rpc";
+  const svc = {
+    systemd: `systemctl is-active ${q(n.service)}\nsec SINCE; systemctl show ${q(n.service)} -p ActiveEnterTimestamp --value`,
+    docker: `(docker inspect -f '{{.State.Status}}' ${q(n.service)} 2>/dev/null || sudo -n docker inspect -f '{{.State.Status}}' ${q(n.service)} 2>&1) | sed 's/^running$/active/'\nsec SINCE; (docker inspect -f '{{.State.StartedAt}}' ${q(n.service)} 2>/dev/null || sudo -n docker inspect -f '{{.State.StartedAt}}' ${q(n.service)} 2>/dev/null)`,
+    process: `pgrep -f ${q(n.service)} >/dev/null && echo active || echo inactive\nsec SINCE; ps -o lstart= -p "$(pgrep -f ${q(n.service)} | head -1)" 2>/dev/null`,
+  }[n.run];
+  const tmuxCmd = (n.tuser ? `sudo -n -u ${q(n.tuser)} ` : "") + (n.tdir ? `env TMUX_TMPDIR=${q(n.tdir)} ` : "") + `tmux capture-pane -p -J -t ${q(n.tsess)} -S -200`;
+  const log = {
+    journal: `journalctl -u ${q(n.service)} -n 200 --no-pager -o cat 2>/dev/null || sudo -n journalctl -u ${q(n.service)} -n 200 --no-pager -o cat 2>&1`,
+    tmux: tmuxCmd + " 2>&1",
+    docker: `docker logs --tail 200 ${q(n.service)} 2>&1 || sudo -n docker logs --tail 200 ${q(n.service)} 2>&1`,
+    none: "true",
+  }[n.log];
+  const status = `curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"theta.GetStatus","params":[],"id":1}' ${rpc}`;
+  return [
+    "set +e",
+    "sec(){ printf '\\n@@%s\\n' \"$1\"; }",
+    "sec ACTIVE; " + svc,
+    "sec STATUS; date +%s.%N; " + status,
+    "sec PEERS; " + `curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"theta.GetPeers","params":[{}],"id":2}' ${rpc}`,
+    n.data ? `sec DISK; df -B1 --output=size,used,avail ${q(n.data)} | tail -1` : "",
+    "sec MEM; free -b | awk '/Mem:/{print $2, $7}'",
+    "sec LOAD; cat /proc/loadavg; nproc",
+    "sec NOW; date +%s",
+    "sec GCP; command -v python3 >/dev/null && python3 - " + n.rpc + " <<'PY'",
+    "import json, sys, urllib.request",
+    "URL = 'http://127.0.0.1:%s/rpc' % sys.argv[1]",
+    "def rpc(m, p):",
+    "    req = urllib.request.Request(URL, json.dumps({'jsonrpc': '2.0', 'method': m, 'params': p, 'id': 1}).encode(), {'Content-Type': 'application/json'})",
+    "    return json.load(urllib.request.urlopen(req, timeout=15))",
+    "out = {}",
+    "try:",
+    "    st = rpc('theta.GetStatus', [])['result']; me = st['address'].lower(); h = st['latest_finalized_block_height']",
+    "    g = rpc('theta.GetGcpByHeight', [{'height': h}])['result']['BlockHashGcpPairs'][0]['Gcp']['SortedGuardians']",
+    "    tot = 0; mine = 0; src = None",
+    "    for x in g:",
+    "        s = sum(int(k['amount']) for k in x['Stakes'] if not k['withdrawn']); tot += s",
+    "        if x['Holder'].lower() == me:",
+    "            mine = s; src = x['Stakes'][0]['source'] if x['Stakes'] else None",
+    "    out.update(height=h, nodes=len(g), total=str(tot), mine=str(mine), source=src)",
+    "    if src:",
+    "        c = rpc('theta.GetAccount', [{'address': src}]).get('result', {}).get('coins', {})",
+    "        out.update(tfuel=c.get('tfuelwei'), theta=c.get('thetawei'))",
+    "except Exception as e:",
+    "    out['error'] = str(e)",
+    "print(json.dumps(out))",
+    "PY",
+    "sec LOG; " + log + " | tail -n 200",
+    // second status sample ~10 s after the first, for an immediate catch-up estimate
+    "sleep 6; sec STATUS2; date +%s.%N; " + status,
+    "sec END",
+  ].filter((l) => l !== "").join("\n") + "\n";
+}
+
+/* ================= Display helpers ================= */
+function setTile(id, value, sub, state) {
+  const v = $(id); v.textContent = "";
+  if (state) { const c = document.createElement("span"); c.className = "chip " + state; c.textContent = value; v.appendChild(c); }
+  else v.textContent = value;
+  if (sub != null) $(id + "S").textContent = sub;
+}
+function fillTable(id, rows) {
+  const tb = $(id); tb.textContent = "";
+  for (const [k, v] of rows) { const tr = tb.insertRow(); tr.insertCell().textContent = k; const td = tr.insertCell(); if (v instanceof Node) td.appendChild(v); else td.textContent = v; }
+}
+function verdict(state, title, sub) {
+  $("verdict").className = "verdict " + (state || "");
+  $("vTitle").textContent = title; $("vSub").textContent = sub;
+  $("cState").className = "cv-state " + (state || ""); $("cStateT").textContent = title; $("cFoot").textContent = sub;
+}
+function resetView() {
+  for (const id of ["tSvc", "tSync", "tLag", "tPeers", "tVote", "cStake", "cNet", "cBal", "cEarn", "cPeers", "cHeight"]) $(id).textContent = "–";
+  $("cAddr").textContent = "–"; $("log").textContent = "No output yet."; $("etaBox").hidden = true; $("cEtaTile").hidden = true;
+  fillTable("chainTbl", [["Network Height", "–"]]); fillTable("sysTbl", [["Data directory", "–"]]);
+  $("cAct").textContent = ""; drawSpark(store.get("gn-hist-" + activeId, []));
+}
+
+/* ================= Header, picker, commands ================= */
+function renderChrome() {
+  const n = active();
+  if (typeof view !== "undefined" && view === "multi") renderCards();
+  for (const sel of [$("nodeSel"), $("sNodeSel")]) {
+    sel.textContent = "";
+    for (const x of nodes) sel.add(new Option(x.name || x.host || "Unnamed", x.id, false, x.id === activeId));
+    if (!nodes.length) sel.add(new Option("No node", ""));
+  }
+  $("hName").textContent = n ? n.name || "Guardian Node" : "Guardian Node";
+  $("hSub").textContent = n ? [n.host + (n.port !== "22" ? ":" + n.port : ""), n.jump ? "via " + n.jump : "", n.run === "docker" ? "container " + n.service : n.run === "systemd" ? "service " + n.service : "process “" + n.service + "”"].filter(Boolean).join(" · ") : "No node set up yet";
+  $("cName").textContent = (n?.name || "Guardian").toUpperCase();
+  const cmds = $("cmds"); cmds.textContent = "";
+  if (!n) { const p = document.createElement("p"); p.className = "note"; p.style.padding = "12px 14px"; p.textContent = "Once a node is set up, ready-to-copy commands for it appear here."; cmds.appendChild(p); return; }
+  const body = '{"jsonrpc":"2.0","method":"theta.GetStatus","params":[],"id":1}';
+  const status = platform === "win32"
+    ? `Invoke-RestMethod -Uri 'http://127.0.0.1:21688/rpc' -Method Post -ContentType 'application/json' -Body '${body}' | ConvertTo-Json`
+    : `curl -s -X POST -H 'Content-Type: application/json' -d '${body}' http://127.0.0.1:21688/rpc`;
+  const list = [
+    ["SSH tunnel to the RPC port (keep this window open)", sshArgs(n, "-N -L 21688:127.0.0.1:" + n.rpc)],
+    ["Query status through the tunnel (second window)", status],
+    ["SSH into the server", sshArgs(n)],
+  ];
+  if (n.log === "tmux") list.push(["Attach to the node console (detach without stopping: Ctrl+B, then D)", sshArgs(n, "-t") + ` "${n.tuser ? "sudo -n -u " + n.tuser + " " : ""}${n.tdir ? "env TMUX_TMPDIR=" + n.tdir + " " : ""}tmux attach-session -t ${n.tsess}"`]);
+  if (n.log === "journal") list.push(["Follow the log", sshArgs(n, "-t") + ` "journalctl -u ${n.service} -f"`]);
+  if (n.log === "docker") list.push(["Follow the log", sshArgs(n, "-t") + ` "docker logs -f --tail 50 ${n.service}"`]);
+  for (const [label, text] of list) {
+    const d = document.createElement("div"); d.className = "cmd";
+    const row = document.createElement("div"); row.className = "row";
+    const s = document.createElement("span"); s.textContent = label;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Copy";
+    const c = document.createElement("code"); c.textContent = text;
+    b.onclick = () => copy(text, b, c);
+    row.append(s, b); d.append(row, c); cmds.appendChild(d);
+  }
+}
+$("nodeSel").onchange = () => { activeId = $("nodeSel").value; store.set("gn-active", activeId); renderChrome(); resetView(); verdict("", "Not checked yet", ""); check(); };
+
+/* ================= Settings ================= */
+const FIELDS = ["name", "host", "port", "key", "jump", "run", "service", "rpc", "data", "log", "tsess", "tuser", "tdir"];
+let editId = "";
+function openSettings(id) { editId = id ?? activeId; $("settings").hidden = false; $("sConfirm").hidden = true; $("sMsg").textContent = ""; loadForm(); $("settings").scrollIntoView({ block: "start" }); }
+function loadForm() {
+  const n = nodes.find((x) => x.id === editId) || { ...BLANK };
+  for (const f of FIELDS) $("f_" + f).value = n[f] ?? "";
+  $("sNodeSel").value = editId; $("sDel").disabled = !nodes.some((x) => x.id === editId);
+  showErrors({}); updatePreview();
+}
+function readForm() { const n = { ...BLANK, id: editId }; for (const f of FIELDS) n[f] = $("f_" + f).value.trim(); if (!n.port) n.port = "22"; if (!n.rpc) n.rpc = "16888"; return n; }
+function showErrors(errs) {
+  for (const f of FIELDS) {
+    const lab = $("f_" + f).closest(".field"); lab.classList.toggle("err", !!errs[f]);
+    let m = lab.querySelector(".msg"); if (errs[f]) { if (!m) { m = document.createElement("span"); m.className = "msg"; lab.appendChild(m); } m.textContent = errs[f]; } else if (m) m.remove();
+  }
+}
+function updatePreview() { const n = readForm(); $("sPreview").textContent = Object.keys(validate(n)).length ? "Fix the marked fields first." : sshCommand(n) + "\n\n# on the server:\n" + remoteScript(n); }
+$("sForm").addEventListener("input", updatePreview);
+$("sForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const n = readForm(); const errs = validate(n); showErrors(errs);
+  if (Object.keys(errs).length) { $("sMsg").textContent = "Please check the marked fields."; return; }
+  if (!n.id) { n.id = "n" + Date.now(); editId = n.id; nodes.push(n); } else nodes = nodes.map((x) => (x.id === n.id ? n : x));
+  activeId = n.id; store.set("gn-nodes", nodes); store.set("gn-active", activeId);
+  $("sMsg").textContent = "Saved"; renderChrome(); loadForm(); resetView(); check();
+});
+$("sNodeSel").onchange = () => { editId = $("sNodeSel").value; loadForm(); };
+$("sNew").onclick = () => { editId = ""; loadForm(); $("sDel").disabled = true; $("f_name").focus(); };
+$("sDel").onclick = () => {
+  const n = nodes.find((x) => x.id === editId); if (!n) return;
+  const box = $("sConfirm"); box.hidden = false; box.textContent = "";
+  box.append(document.createTextNode(`Remove “${n.name || n.host}” from this list? Nothing changes on the server. `));
+  const yes = document.createElement("button"); yes.type = "button"; yes.className = "danger"; yes.textContent = "Remove";
+  const no = document.createElement("button"); no.type = "button"; no.textContent = "Cancel"; no.style.marginLeft = "8px";
+  yes.onclick = () => { nodes = nodes.filter((x) => x.id !== n.id); if (activeId === n.id) activeId = nodes[0]?.id || ""; store.set("gn-nodes", nodes); store.set("gn-active", activeId); store.set("gn-hist-" + n.id, []); editId = activeId; box.hidden = true; renderChrome(); loadForm(); resetView(); };
+  no.onclick = () => (box.hidden = true);
+  box.append(yes, no);
+};
+$("sClose").onclick = () => ($("settings").hidden = true);
+$("openSettings").onclick = () => ($("settings").hidden ? openSettings() : ($("settings").hidden = true));
+$("sExport").onclick = () => { $("sJson").value = JSON.stringify({ version: 1, nodes: nodes.map(({ id, ...rest }) => rest) }, null, 2); $("sJsonMsg").textContent = "Exported – copy the text and keep it safe."; };
+$("sCopyJson").onclick = () => { if (!$("sJson").value.trim()) $("sExport").onclick(); copy($("sJson").value, $("sCopyJson"), $("sJson")); };
+$("sFile").onchange = async () => {
+  const f = $("sFile").files[0]; if (!f) return;
+  if (f.size > 200000) { $("sJsonMsg").textContent = "File is too large for a settings file."; return; }
+  $("sJson").value = await f.text(); $("sFile").value = ""; $("sImport").onclick();
+};
+$("sImport").onclick = () => {
+  const j = tryJSON($("sJson").value); const list = Array.isArray(j) ? j : j?.nodes;
+  if (!Array.isArray(list)) { $("sJsonMsg").textContent = "Not valid JSON with a node list."; return; }
+  let ok = 0, bad = 0;
+  for (const raw of list) { const n = { ...BLANK, ...raw, id: "n" + Date.now() + "_" + ok }; for (const f of FIELDS) n[f] = String(n[f] ?? ""); if (Object.keys(validate(n)).length) { bad++; continue; } nodes.push(n); ok++; }
+  if (ok && !active()) activeId = nodes[0].id;
+  store.set("gn-nodes", nodes); store.set("gn-active", activeId); renderChrome(); editId = activeId; loadForm();
+  $("sJsonMsg").textContent = `${ok} node(s) imported` + (bad ? `, ${bad} skipped because of invalid fields` : "") + ".";
+};
+
+/* ================= View ================= */
+let view = "full";
+function setView(v) {
+  const prev = view; view = ["full", "compact", "multi"].includes(v) ? v : "full";
+  document.body.classList.toggle("compact", view === "compact");
+  document.body.classList.toggle("multi", view === "multi");
+  $("vFull").setAttribute("aria-pressed", String(view === "full")); $("vCompact").setAttribute("aria-pressed", String(view === "compact")); $("vMulti").setAttribute("aria-pressed", String(view === "multi"));
+  store.set("gn-view", view);
+  if (view === "multi") renderCards();
+  if (view === "multi" && prev !== "multi" && desktop?.childProcess && Object.keys(results).length < nodes.length) check();
+}
+$("vFull").onclick = () => setView("full"); $("vCompact").onclick = () => setView("compact"); $("vMulti").onclick = () => setView("multi");
+
+/* ================= Query ================= */
+function sections(out) {
+  const res = {}; let cur = null;
+  for (const line of out.split(/\r?\n/)) { const m = line.match(/^@@([A-Z0-9]+)$/); if (m) { cur = m[1]; res[cur] = []; continue; } if (cur) res[cur].push(line); }
+  for (const k in res) res[k] = res[k].join("\n").trim();
+  return res;
+}
+function splitStamp(sec) { // "1795770000.123\n{json}" -> [wall seconds, result]
+  const [first, ...rest] = (sec || "").split("\n");
+  return [Number(first), tryJSON(rest.join("\n"))?.result];
+}
+let desktop = null, running = false, timer = null;
+const results = {}; // node id -> { s, err, t }
+async function runQuery(n) {
+  try {
+    const r = await desktop.childProcess.exec(sshCommand(n), { input: remoteScript(n), timeout: 50000 });
+    if (r.stdout.includes("@@END")) return { s: sections(r.stdout), t: Date.now() };
+    const err = (r.stderr || "").trim();
+    let hint = err.split("\n").slice(-2).join(" ") || "SSH returned no answer.";
+    if (/Permission denied/i.test(err)) hint += " · Check the key: the app runs ssh in batch mode and never asks for passwords.";
+    if (/not recognized|not found/i.test(err) && /ssh/i.test(err)) hint = "ssh is not installed on this computer or not on the PATH.";
+    return { err: hint, t: Date.now() };
+  } catch (e) { return { err: e.message, t: Date.now() }; }
+}
+function recordHistory(n, s) {
+  const [, st] = splitStamp(s.STATUS); if (!st) return;
+  const now = Date.now(), vmNow = Number(s.NOW) || Math.floor(now / 1000);
+  const hist = store.get("gn-hist-" + n.id, []);
+  const g = tryJSON(s.GCP);
+  hist.push({ t: now, h: Number(st.latest_finalized_block_height), bt: Number(st.latest_finalized_block_time), lag: vmNow - Number(st.latest_finalized_block_time), tf: g && !g.error && g.tfuel ? String(g.tfuel) : null });
+  store.set("gn-hist-" + n.id, hist.filter((p) => now - p.t < 24 * 3600 * 1000).slice(-1500));
+}
+function setBusy(on) {
+  running = on;
+  for (const b of ["refresh", "cRefresh", "mRefresh"]) $(b).disabled = on;
+  $("verdict").classList.toggle("busy", on);
+  if (on) { $("vTitle").textContent = "Checking …"; $("cStateT").textContent = "Checking …"; }
+}
+async function check() {
+  if (!desktop?.childProcess || running) return;
+  const localCmd = platform === "win32" ? "tasklist /FO CSV /NH" : "ps -axo comm=";
+  const localP = desktop.childProcess.exec(localCmd, { timeout: 15000 }).catch((e) => ({ stdout: "", err: e.message }));
+  if (view === "multi") { setBusy(true); try { await checkAll(); renderLocal(await localP); } finally { setBusy(false); } return; }
+  const n = active();
+  if (!n) { verdict("", "No node set up", "Enter the SSH target and node details under “Settings”."); return; }
+  if (Object.keys(validate(n)).length) { verdict("bad", "Settings incomplete", "Please review this node under “Settings”."); return; }
+  setBusy(true);
+  const forId = n.id;
+  try {
+    const [res, loc] = await Promise.all([runQuery(n), localP]);
+    results[n.id] = res;
+    if (res.s) recordHistory(n, res.s);
+    if (forId !== activeId) return;
+    renderLocal(loc);
+    if (res.err) { verdict("bad", "Server unreachable", res.err); return; }
+    render(res.s, n);
+  } catch (e) {
+    verdict("bad", "Check failed", e.message);
+  } finally { setBusy(false); }
+}
+async function checkAll() {
+  const list = nodes.filter((n) => !Object.keys(validate(n)).length);
+  for (const n of list) { const c = document.querySelector(`.ncard[data-id="${n.id}"] .stateT`); if (c) c.textContent = "Checking …"; }
+  let i = 0;
+  const worker = async () => {
+    while (i < list.length) {
+      const n = list[i++];
+      const res = await runQuery(n);
+      results[n.id] = res;
+      if (res.s) { recordHistory(n, res.s); if (n.id === activeId) render(res.s, n); }
+      renderCards();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+}
+
+/* Shared evaluation used by the multi-node cards */
+function analyze(s, n) {
+  const [w1, st] = splitStamp(s.STATUS), [w2, st2] = splitStamp(s.STATUS2);
+  const isActive = s.ACTIVE === "active";
+  const peers = tryJSON(s.PEERS)?.result?.peers;
+  const vmNow = Number(s.NOW) || Math.floor(Date.now() / 1000);
+  const lagSec = st ? vmNow - Number(st.latest_finalized_block_time) : null;
+  const logLines = n.log === "none" ? [] : (s.LOG || "").split("\n");
+  const notReady = logLines.filter((l) => /local not ready/i.test(l)).length;
+  const sample = st && st2 && w2 > w1 ? { rate: (Number(st2.latest_finalized_block_time) - Number(st.latest_finalized_block_time)) / (w2 - w1), dt: w2 - w1 } : null;
+  const est = estimate(store.get("gn-hist-" + n.id, []), sample);
+  const behind = st && (st.syncing || lagSec > 120);
+  let state, title;
+  if (!isActive) { state = "bad"; title = "Stopped"; }
+  else if (!st) { state = "warn"; title = "RPC not responding"; }
+  else if (behind) { state = "warn"; title = "Syncing"; }
+  else if (notReady) { state = "warn"; title = "Not ready for Guardian votes"; }
+  else { state = "ok"; title = "Running and in sync"; }
+  let eta = null;
+  if (behind && est.rate != null) eta = est.rate > 1.02 ? "≈ " + fmtDur(lagSec / (est.rate - 1)) : "not catching up";
+  return { st, isActive, peers, lagSec, logLines, notReady, behind, state, title, eta, gcp: tryJSON(s.GCP) };
+}
+const openCards = new Set();
+function renderCards() {
+  const box = $("cards"); box.textContent = "";
+  if (!nodes.length) { const d = document.createElement("div"); d.className = "mv-empty"; d.textContent = "No nodes yet. Add your Guardian Nodes under “Settings”; each one gets a card here."; box.appendChild(d); return; }
+  let net = null;
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  for (const n of nodes) {
+    const res = results[n.id];
+    const card = el("div", "ncard" + (openCards.has(n.id) ? " open" : "")); card.dataset.id = n.id;
+    const top = el("div", "top");
+    const nm = el("div", "nm"); nm.append(el("b", null, (n.name || n.host || "Unnamed").toUpperCase()), el("small", null, n.host + (n.jump ? " via " + n.jump : "")));
+    const btn = el("button", null, openCards.has(n.id) ? "Collapse" : "Show activity"); btn.type = "button";
+    btn.setAttribute("aria-expanded", String(openCards.has(n.id)));
+    btn.onclick = () => { openCards.has(n.id) ? openCards.delete(n.id) : openCards.add(n.id); renderCards(); };
+    top.append(nm, btn);
+    const stateLine = el("div", "cv-state"); const dot = el("i"); const stT = el("span", "stateT");
+    stateLine.append(dot, stT);
+    card.append(top, stateLine);
+    if (!res) { stT.textContent = Object.keys(validate(n)).length ? "Settings incomplete" : "Not checked yet"; box.appendChild(card); continue; }
+    if (res.err) { stateLine.classList.add("bad"); stT.textContent = "Server unreachable"; card.appendChild(el("div", "note", res.err)); box.appendChild(card); continue; }
+    const a = analyze(res.s, n);
+    stateLine.classList.add(a.state); stT.textContent = a.title + " · checked " + new Date(res.t).toLocaleTimeString(LOC);
+    if (a.gcp && !a.gcp.error) net = a.gcp;
+    const mine = a.gcp && !a.gcp.error ? wei(a.gcp.mine) : null, tot = a.gcp && !a.gcp.error ? wei(a.gcp.total) : null;
+    const mini = el("div", "mini");
+    const m = (k, v, s) => { const d = el("div", "m"); d.append(el("div", "k", k), el("div", "v", v), el("div", "s", s || "")); mini.appendChild(d); };
+    m("Stake", mine != null ? fmtCoin(mine) + " θ" : "–", mine && tot ? ((mine / tot) * 100).toLocaleString(LOC, { maximumFractionDigits: 4 }) + "% of network" : "");
+    m("Staker's Balance", a.gcp?.source ? fmtCoin(wei(a.gcp.tfuel), 2) : "–", "TFUEL");
+    const ses = earned(n.id, SESSION_START), lastE = lastEarning(n.id);
+    m("Session Earnings", (ses ? fmtEarn(ses).replace(/^\+/, "") : "0") + " TFUEL", lastE ? "Updated: " + ago(lastE) : "No reward yet this session");
+    m("Guardian Peers", Array.isArray(a.peers) ? String(a.peers.length) : "–", Array.isArray(a.peers) ? (a.peers.length >= 8 ? "Good connectivity" : a.peers.length >= 3 ? "Fair connectivity" : "Poor connectivity") : "");
+    m("Network Height", a.st ? fmtInt(a.st.current_height) : "–", a.st ? "Local height: " + fmtInt(a.st.latest_finalized_block_height) + (a.behind ? " · " + fmtDur(a.lagSec) + " behind" + (a.eta ? ", catch-up " + a.eta : "") : "") : "no RPC response");
+    m("Guardian votes", n.log === "none" ? "–" : a.notReady ? "not ready" : "ready", n.log === "none" ? "no log configured" : a.notReady ? a.notReady + "× local not ready" : "");
+    card.appendChild(mini);
+    // collapsed: 3 latest events; expanded: the complete activity window
+    const noise = /Deleted peer|Stopping connection|Failed to close|Lost connection|trying to re-connect|dial tcp|Peer ChainID|Peer Type/i;
+    const evs = [];
+    for (const l of a.logLines) { const mm = l.match(/^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]\s+(\w+)\s+\[([^\]]+)\]\s+(.*)$/); if (mm && !noise.test(mm[4])) evs.push({ t: new Date(mm[1].replace(" ", "T") + "Z"), msg: mm[4] }); }
+    const acts = el("div", "acts");
+    const pick = evs.slice(-3).reverse();
+    if (!pick.length) { const r = el("div", "row"); r.append(el("span", null, n.log === "none" ? "No log configured" : "No readable log lines"), el("span")); acts.appendChild(r); }
+    for (const e of pick) { const r = el("div", "row"); r.append(el("span", null, e.msg.length > 64 ? e.msg.slice(0, 64) + " …" : e.msg), el("span", null, ago(e.t))); acts.appendChild(r); }
+    const full = el("pre", "full-log");
+    const lines = a.logLines.filter((l) => { const t = l.trim(); if (!t) return false; const d = (t.match(/[\d ]/g) || []).length; return !(t.length > 40 && d / t.length > 0.85); });
+    full.textContent = lines.length ? lines.join("\n") : "No readable log lines.";
+    card.append(acts, full);
+    box.appendChild(card);
+    if (openCards.has(n.id)) requestAnimationFrame(() => { full.scrollTop = full.scrollHeight; });
+  }
+  if (net) $("mNet").textContent = `Network Stake ${fmtCoin(wei(net.total))} THETA · ${fmtInt(net.nodes)} Guardian Nodes · at block ${fmtInt(net.height)}`;
+}
+
+/* Catch-up estimate.
+   behind = now − time of the latest finalized block (current_height follows the network tip in real time
+   even while the node is far behind, so it says nothing about progress). While syncing, the node imports chain time faster than
+   real time passes; the gap shrinks by (speed − 1) seconds per second. ETA = behind / (speed − 1).
+   Prefers the history of the last checks (≥ 3 min), otherwise the two samples inside this check. */
+function estimate(hist, sample) {
+  let rate = null, basis = "";
+  const recent = hist.filter((p) => p.bt);
+  if (recent.length >= 2) {
+    const last = recent[recent.length - 1];
+    const first = recent.find((p) => last.t - p.t <= 2 * 3600 * 1000) || recent[0];
+    const dt = (last.t - first.t) / 1000;
+    if (dt >= 180) { rate = (last.bt - first.bt) / dt; basis = `based on your checks over the last ${fmtDur(dt)}`; }
+  }
+  let src = rate == null ? "" : "hist";
+  if (rate == null && sample) { rate = sample.rate; src = "sample"; basis = `rough – based on a ${Math.round(sample.dt)} s sample; gets better with more checks`; }
+  // a few seconds without a newly finalized block prove nothing: only history may call a node stalled
+  if (src === "sample" && rate <= 1.02) rate = null;
+  return { rate, basis };
+}
+
+function render(s, n) {
+  const now = Date.now();
+  const isActive = s.ACTIVE === "active";
+  let since = null;
+  if (s.SINCE) { const t = s.SINCE.replace(/^\w{3} (\d{4}-)/, "$1").replace(" UTC", "Z").replace(/^(\d{4}-\d\d-\d\d) /, "$1T"); since = new Date(t); if (isNaN(since)) since = new Date(s.SINCE); }
+  setTile("tSvc", isActive ? "active" : (s.ACTIVE || "unknown").split("\n")[0].slice(0, 30), since && !isNaN(since) ? "since " + since.toLocaleString(LOC) : n.run === "docker" ? "docker inspect" : n.run === "systemd" ? "systemctl is-active" : "pgrep", isActive ? "ok" : "bad");
+
+  const [w1, st] = splitStamp(s.STATUS);
+  const [w2, st2] = splitStamp(s.STATUS2);
+  const peers = tryJSON(s.PEERS)?.result?.peers;
+  setTile("tPeers", Array.isArray(peers) ? String(peers.length) : "–", Array.isArray(peers) ? "connected peers" : "no RPC response", Array.isArray(peers) ? (peers.length >= 3 ? "ok" : "warn") : "");
+
+  const logLines = n.log === "none" ? [] : (s.LOG || "").split("\n");
+  const notReady = logLines.filter((l) => /local not ready/i.test(l)).length;
+  const logBroken = n.log !== "none" && logLines.length < 4 && /error|no server|can't find|permission|denied|no such|not found|password/i.test(s.LOG || "");
+  if (n.log === "none") setTile("tVote", "–", "no log configured");
+  else setTile("tVote", logBroken ? "log unreadable" : notReady ? "not ready" : "ready", logBroken ? (s.LOG || "").slice(0, 120) : notReady ? `${notReady}× “local not ready” in 200 lines` : "no “local not ready” messages", logBroken || notReady ? "warn" : "ok");
+
+  const vmNow = Number(s.NOW) || Math.floor(now / 1000);
+  let lagSec = null;
+  if (st) {
+    const cur = Number(st.current_height), fin = Number(st.latest_finalized_block_height);
+    lagSec = vmNow - Number(st.latest_finalized_block_time);
+    setTile("tSync", st.syncing ? "syncing" : "in sync", st.syncing ? "syncing = true" : "syncing = false", st.syncing ? "warn" : "ok");
+    setTile("tLag", fmtDur(lagSec), fmtInt(cur - fin) + " blocks · finalized block " + fmtInt(fin) + " from " + new Date(Number(st.latest_finalized_block_time) * 1000).toLocaleString(LOC), lagSec < 120 ? "ok" : lagSec < 3600 ? "warn" : "bad");
+    fillTable("chainTbl", [
+      ["Network Height (local)", fmtInt(cur)],
+      ["Latest finalized block", fmtInt(fin) + "  (" + fmtInt(cur - fin) + " below)"],
+      ["Snapshot block height", st.snapshot_block_height ? fmtInt(st.snapshot_block_height) : "–"],
+      ["Current epoch", fmtInt(st.current_epoch)],
+      ["Earnings (staker wallet)", (() => { const ses = earned(n.id, SESSION_START), day = earned(n.id, Date.now() - 24 * 3600 * 1000); return `session ${fmtEarn(ses)} · 24 h ${fmtEarn(day)} TFUEL`; })()],
+      ["Chain ID", st.chain_id],
+      ["Guardian Node address", st.address],
+    ]);
+  } else {
+    setTile("tSync", "no response", "RPC 127.0.0.1:" + n.rpc, isActive ? "warn" : "bad");
+    setTile("tLag", "–", "unknown without RPC");
+  }
+  const keep = store.get("gn-hist-" + n.id, []); drawSpark(keep);
+
+  // catch-up estimate
+  let sample = null;
+  if (st && st2 && w2 > w1) sample = { rate: (Number(st2.latest_finalized_block_time) - Number(st.latest_finalized_block_time)) / (w2 - w1), dt: w2 - w1, blocks: Number(st2.current_height) - Number(st.current_height) };
+  renderEta(st, lagSec, estimate(keep, sample), sample);
+
+  const [dSize, dUsed, dAvail] = (s.DISK || "").split(/\s+/).map(Number);
+  const [mTot, mAvail] = (s.MEM || "").split(/\s+/).map(Number);
+  const [loadLine, cpus] = (s.LOAD || "").split("\n");
+  const diskCell = document.createElement("div");
+  if (dSize) {
+    diskCell.textContent = fmtBytes(dAvail) + " free of " + fmtBytes(dSize);
+    const bar = document.createElement("div"); bar.className = "bar"; const i = document.createElement("i"); i.style.width = Math.round((dUsed / dSize) * 100) + "%"; bar.appendChild(i); diskCell.appendChild(bar);
+  } else diskCell.textContent = n.data ? "not readable" : "no path set";
+  fillTable("sysTbl", [
+    [n.data || "Data directory", diskCell],
+    ["Memory available", mTot ? fmtBytes(mAvail) + " of " + fmtBytes(mTot) : "–"],
+    ["Load (1/5/15 min)", loadLine ? loadLine.split(" ").slice(0, 3).join(" / ") + (cpus ? "  on " + cpus + " vCPU" : "") : "–"],
+  ]);
+
+  const shown = logLines.filter((l) => { const t = l.trim(); if (!t) return false; const d = (t.match(/[\d ]/g) || []).length; return !(t.length > 40 && d / t.length > 0.85); })
+    .slice(-16).map((l) => (l.length > 320 ? l.slice(0, 320) + " …" : l));
+  $("log").textContent = n.log === "none" ? "No log configured." : shown.length ? shown.join("\n") : "No readable lines.";
+
+  renderCompact({ st, peers, lagSec, logLines, gcp: tryJSON(s.GCP) });
+
+  const stamp = "Checked " + new Date(now).toLocaleTimeString(LOC);
+  if (!isActive) verdict("bad", "Guardian Node stopped", `${stamp} · reports “${(s.ACTIVE || "unknown").split("\n")[0].slice(0, 40)}”.`);
+  else if (!st) verdict("warn", "Running, RPC not responding", `${stamp} · still starting, or the RPC port is wrong.`);
+  else if (st.syncing || lagSec > 120) verdict("warn", "Running, still syncing", `${stamp} · ${fmtDur(lagSec)} behind the chain${notReady ? " · not ready for Guardian votes yet" : ""}.`);
+  else if (notReady) verdict("warn", "In sync, not ready for Guardian votes", `${stamp} · log still reports “local not ready”.`);
+  else verdict("ok", "Running and in sync", `${stamp}${Array.isArray(peers) ? " · " + peers.length + " Guardian Peers" : ""}.`);
+}
+
+function renderEta(st, lagSec, { rate, basis }, sample) {
+  const behind = st && (st.syncing || lagSec > 120);
+  $("etaBox").hidden = !behind; $("cEtaTile").hidden = !behind;
+  if (!behind) return;
+  let big, text, pct = 0;
+  // progress: how much of the gap since the start of the stored history has been closed
+  const hist = store.get("gn-hist-" + activeId, []).filter((p) => p.lag != null && Date.now() - p.t < 6 * 3600 * 1000);
+  const startLag = hist.length ? Math.max(...hist.map((p) => p.lag)) : lagSec;
+  pct = startLag > 0 ? Math.max(0, Math.min(100, (1 - lagSec / startLag) * 100)) : 0;
+  if (rate == null) { big = "estimating …"; text = "No newly finalized block during this check yet. A reliable estimate needs checks spread over at least 3 minutes; keep auto-check on."; }
+  else if (rate <= 1.02) {
+    big = rate < 0.5 ? "stalled" : "not catching up";
+    text = rate < 0.05
+      ? `The latest finalized block has not advanced (${basis}). The node receives new blocks but does not finalize them. If this lasts, check the console for “local not ready” and peer errors; restarting the node or loading a fresh snapshot often helps.`
+      : `Finalized chain time advances at ${rate.toLocaleString(LOC, { maximumFractionDigits: 2 })}× real time, so the gap is not shrinking (${basis}). Sync often moves in bursts; check again in a few minutes.`;
+  } else {
+    const eta = lagSec / (rate - 1);
+    big = "≈ " + fmtDur(eta);
+    const done = new Date(Date.now() + eta * 1000);
+    text = `${fmtDur(lagSec)} behind the chain, syncing at ${rate.toLocaleString(LOC, { maximumFractionDigits: 1 })}× real time. Expected in sync around ${done.toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })} (${basis}).`;
+  }
+  $("etaBig").textContent = big; $("etaText").textContent = text; $("etaBar").style.width = pct.toFixed(1) + "%";
+  $("cEta").textContent = big; $("cEtaS").textContent = rate > 1.02 ? `${rate.toLocaleString(LOC, { maximumFractionDigits: 1 })}× real time · ${pct.toFixed(0)}% of the gap closed` : text.split(".")[0] + "."; $("cEtaBar").style.width = pct.toFixed(1) + "%";
+}
+
+function renderLocal(loc) {
+  if (!loc.stdout) { fillTable("winTbl", [["Local Guardian Node process", "cannot check" + (loc.err ? ": " + loc.err : "")]]); return; }
+  const names = new Set();
+  for (const line of loc.stdout.split(/\r?\n/)) {
+    const raw = platform === "win32" ? (line.match(/^"([^"]+)"/) || [])[1] : line.trim();
+    const base = raw ? raw.split(/[\\/]/).pop() : "";
+    if (base && /^theta(\.exe)?$|guardian/i.test(base)) names.add(base);
+  }
+  const guardian = [...names].filter((x) => !/edge/i.test(x));
+  const chip = document.createElement("span"); chip.className = "chip " + (guardian.length ? "warn" : "ok");
+  chip.textContent = guardian.length ? "running: " + guardian.join(", ") : "not running";
+  fillTable("winTbl", [["Local Guardian Node process", chip]]);
+  const b = $("dupBanner"); b.hidden = !guardian.length;
+  b.textContent = guardian.length ? "A Guardian Node process is running on this computer (" + guardian.join(", ") + "). If it uses the same Guardian Node key as the monitored node, stop one of them." : "";
+}
+
+function drawSpark(pts) {
+  const svg = $("spark"); svg.textContent = "";
+  pts = (pts || []).filter((p) => p.lag != null);
+  if (pts.length < 2) { $("rate").textContent = "The curve shows how far behind the chain the node is, across your checks. It appears after two checks."; return; }
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const max = Math.max(...pts.map((p) => p.lag), 60);
+  const x = (t) => (t1 === t0 ? 2 : ((t - t0) / (t1 - t0)) * 296 + 2);
+  const y = (v) => 60 - (v / max) * 54;
+  const ns = "http://www.w3.org/2000/svg";
+  const d = pts.map((p, i) => (i ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p.lag).toFixed(1)).join(" ");
+  const area = document.createElementNS(ns, "path"); area.setAttribute("d", d + ` L${x(t1)} 62 L${x(t0)} 62 Z`); area.setAttribute("fill", "var(--accent-soft)"); svg.appendChild(area);
+  const line = document.createElementNS(ns, "path"); line.setAttribute("d", d); line.setAttribute("fill", "none"); line.setAttribute("stroke", "var(--accent)"); line.setAttribute("stroke-width", "2"); line.setAttribute("vector-effect", "non-scaling-stroke"); svg.appendChild(line);
+  const last = pts[pts.length - 1], first = pts[0];
+  const dot = document.createElementNS(ns, "circle"); dot.setAttribute("cx", x(last.t)); dot.setAttribute("cy", y(last.lag)); dot.setAttribute("r", "3"); dot.setAttribute("fill", "var(--accent)"); svg.appendChild(dot);
+  const mins = (last.t - first.t) / 60000;
+  $("rate").textContent = mins >= 1
+    ? `From ${fmtDur(first.lag)} to ${fmtDur(last.lag)} behind over ${fmtDur(mins * 60)} · ${((last.h - first.h) / mins).toLocaleString(LOC, { maximumFractionDigits: 1 })} blocks/min.`
+    : "The curve shows how far behind the chain the node is, across your checks.";
+}
+
+/* Earnings: Guardian Node rewards are paid in TFUEL to the staker's wallet. We sum every increase of that
+   balance between consecutive checks; decreases (withdrawals) are ignored, incoming transfers would count. */
+const SESSION_START = Date.now();
+function earned(id, since) {
+  const pts = store.get("gn-hist-" + id, []).filter((p) => p.tf && p.t >= since);
+  if (pts.length < 2) return null;
+  let sum = 0n;
+  for (let i = 1; i < pts.length; i++) { const d = BigInt(pts[i].tf) - BigInt(pts[i - 1].tf); if (d > 0n) sum += d; }
+  return { tfuel: Number(sum / 10n ** 12n) / 1e6, span: (pts[pts.length - 1].t - pts[0].t) / 1000 };
+}
+function lastEarning(id) { // time of the most recent balance increase
+  const pts = store.get("gn-hist-" + id, []).filter((p) => p.tf);
+  for (let i = pts.length - 1; i > 0; i--) if (BigInt(pts[i].tf) > BigInt(pts[i - 1].tf)) return pts[i].t;
+  return null;
+}
+function lastBalanceCheck(id) { const pts = store.get("gn-hist-" + id, []).filter((p) => p.tf); return pts.length ? pts[pts.length - 1].t : null; }
+const fmtEarn = (e) => (e ? "+" + e.tfuel.toLocaleString(LOC, { minimumFractionDigits: 2, maximumFractionDigits: e.tfuel < 1 ? 4 : 2 }) : "–");
+const wei = (w) => (w == null ? null : Number(BigInt(w) / 10n ** 15n) / 1000);
+const fmtCoin = (n, d = 0) => (n == null ? "–" : n.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d }));
+function ago(date) { const s = (Date.now() - date) / 1000; if (isNaN(s)) return ""; if (s < 45) return "a few seconds ago"; if (s < 5400) return Math.max(1, Math.round(s / 60)) + " min ago"; return fmtDur(s) + " ago"; }
+function renderCompact({ st, peers, lagSec, logLines, gcp }) {
+  $("cAddr").textContent = st?.address || "–";
+  if (gcp && !gcp.error) {
+    const mine = wei(gcp.mine), tot = wei(gcp.total);
+    $("cStake").textContent = fmtCoin(mine);
+    $("cStakeS").textContent = tot ? ((mine / tot) * 100).toLocaleString(LOC, { maximumFractionDigits: 4 }) + "% of network" : "of network";
+    $("cNet").textContent = fmtCoin(tot);
+    $("cNetS").textContent = fmtInt(gcp.nodes) + " Nodes · at block " + fmtInt(gcp.height);
+    $("cBal").textContent = gcp.source ? fmtCoin(wei(gcp.tfuel), 2) : "–";
+    $("cBalS").textContent = gcp.source ? "TFUEL · staker " + gcp.source.slice(0, 8) + "…" : mine ? "TFUEL" : "no stake found";
+  } else { $("cStakeS").textContent = gcp?.error ? "not available" : "needs python3 on the server"; $("cNetS").textContent = gcp?.error ? gcp.error.slice(0, 60) : "Guardian Nodes"; }
+  if (st) {
+    const behind = st.syncing || lagSec > 120;
+    $("cHeight").textContent = fmtInt(st.current_height);
+    $("cHeightS").textContent = "Local height: " + fmtInt(st.latest_finalized_block_height) + (behind ? " · " + fmtDur(lagSec) + " behind" : "");
+  }
+  const ses = earned(activeId, SESSION_START), last = lastEarning(activeId);
+  $("cEarn").textContent = ses ? fmtEarn(ses).replace(/^\+/, "") : "0";
+  $("cEarnS").textContent = last ? "Updated: " + ago(last) : "No reward yet this session";
+  const bt = lastBalanceCheck(activeId);
+  if (gcp?.source && bt) $("cBalS").textContent = "Updated: " + ago(bt);
+  if (st) {
+  }
+  if (Array.isArray(peers)) { $("cPeers").textContent = String(peers.length); $("cPeersS").textContent = peers.length >= 8 ? "Good connectivity" : peers.length >= 3 ? "Fair connectivity" : "Poor connectivity"; }
+  const noise = /Deleted peer|Stopping connection|Failed to close|Lost connection|trying to re-connect|dial tcp|Peer ChainID|Peer Type/i;
+  const events = [];
+  for (const l of logLines) {
+    const m = l.match(/^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]\s+(\w+)\s+\[([^\]]+)\]\s+(.*)$/);
+    if (m && !noise.test(m[4])) events.push({ t: new Date(m[1].replace(" ", "T") + "Z"), lvl: m[2], mod: m[3], msg: m[4] });
+  }
+  const box = $("cAct"); box.textContent = "";
+  const pick = events.slice(-3).reverse();
+  if (!pick.length) { const r = document.createElement("div"); r.className = "row"; const a = document.createElement("span"); a.textContent = "No readable log lines"; r.append(a, document.createElement("span")); box.appendChild(r); }
+  for (const e of pick) {
+    const r = document.createElement("div"); r.className = "row";
+    const a = document.createElement("span"); a.textContent = e.msg.length > 70 ? e.msg.slice(0, 70) + " …" : e.msg; a.title = e.lvl + " [" + e.mod + "] " + e.msg;
+    const b = document.createElement("span"); b.textContent = ago(e.t);
+    r.append(a, b); box.appendChild(r);
+  }
+}
+
+/* ================= Paste mode ================= */
+$("evalPaste").onclick = () => {
+  const j = tryJSON($("paste").value.trim()); const st = j?.result || j;
+  if (!st || st.current_height == null) { verdict("bad", "Not a valid GetStatus response", "Paste the JSON output of theta.GetStatus."); return; }
+  const n = active() || { ...BLANK, id: "paste" };
+  const nowS = Math.floor(Date.now() / 1000);
+  render({ ACTIVE: "active", STATUS: nowS + "\n" + JSON.stringify({ result: st }), NOW: String(nowS) }, { ...n, log: "none" });
+  setTile("tSvc", "–", "not checkable without the app"); setTile("tPeers", "–", "not checkable without the app");
+};
+
+/* ================= Donation ================= */
+try { const qr = qrcode(0, "M"); qr.addData(DONATION); qr.make(); $("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+catch (e) { $("qr").hidden = true; }
+$("donCopy").onclick = () => copy(DONATION, $("donCopy"), $("donAddr"));
+
+/* ================= Start ================= */
+$("auto").onchange = () => { $("mAuto").checked = $("auto").checked; schedule(); };
+$("mAuto").onchange = () => { $("auto").checked = $("mAuto").checked; schedule(); };
+function schedule() { clearInterval(timer); timer = null; if ($("auto").checked && desktop?.childProcess) timer = setInterval(() => { if (document.visibilityState === "visible") check(); }, 60000); }
+function drawIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  g.fillStyle = "#1b2440"; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
+  g.strokeStyle = "#3fd2c7"; g.lineWidth = 14;
+  for (const r of [92, 62]) { g.globalAlpha = r === 92 ? 0.45 : 0.85; g.beginPath(); g.arc(128, 128, r, 0, Math.PI * 2); g.stroke(); }
+  g.globalAlpha = 1; g.fillStyle = "#4fd08a"; g.beginPath(); g.arc(128, 128, 30, 0, Math.PI * 2); g.fill();
+  return c.toDataURL("image/png");
+}
+renderChrome(); drawSpark(store.get("gn-hist-" + activeId, []));
+setView(store.get("gn-view", "full"));
+if (!nodes.length) verdict("", "No node set up", "Enter the SSH target and node details under “Settings”.");
+
+(async () => {
+  desktop = (await window.claude?.use?.("desktop").catch(() => null)) ?? null;
+  if (desktop?.os) { platform = await desktop.os.platform().catch(() => "win32"); renderChrome(); }
+  if (!desktop?.childProcess) {
+    for (const b of ["refresh", "cRefresh", "auto", "mRefresh", "mAuto"]) $(b).disabled = true;
+    $("gate").hidden = false; $("vSub").textContent = "Live checks only work in the installed desktop app.";
+    const state = await desktop?.install?.state().catch(() => "unavailable");
+    if (state === "available") { $("install").hidden = false; $("install").onclick = () => desktop.install.request().catch((e) => ($("gateText").textContent = "Install failed: " + e.message)); }
+    else if (state === "installed") $("gateText").textContent = "The app is installed on this computer. Open it from the Start menu or Applications folder to run live checks.";
+    return;
+  }
+  desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+  home = await desktop.os.homedir().catch(() => "");
+  renderChrome();
+  const perm = await desktop.permissions.state("full-access").catch(() => "unavailable");
+  if (perm === "unavailable") {
+    $("gate").hidden = false; $("gateTitle").textContent = "Full access is not available for this copy.";
+    $("gateText").textContent = "Claude grants full access only to artifacts from your own account. Publish the template file of this monitor in your own Claude account and live checks will work. Until then, paste mode is available. Template and instructions: ";
+    const a = document.createElement("a"); a.href = "https://github.com/Arn0Nym/theta-guardian-monitor"; a.textContent = "github.com/Arn0Nym/theta-guardian-monitor"; a.target = "_blank"; a.rel = "noopener"; $("gateText").appendChild(a);
+  }
+  if (perm === "granted" && nodes.length) { check(); schedule(); }
+  else if (nodes.length) verdict("", "Access not granted yet", "“Check now” asks once for full access so the app can run ssh.");
+  else openSettings("");
+  $("refresh").onclick = $("cRefresh").onclick = $("mRefresh").onclick = async () => { await check(); schedule(); };
+})();
+</script>
