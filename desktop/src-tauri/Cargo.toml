@@ -1,6 +1,6 @@
 [package]
 name = "theta-guardian-monitor"
-version = "1.0.0"
+version = "1.0.1"
 description = "Desktop dashboard for your own Theta Guardian Nodes"
 authors = ["Arn0Nym"]
 license = "MIT"

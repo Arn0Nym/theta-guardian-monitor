@@ -149,10 +149,50 @@ fn home_dir() -> String {
     home_dir_string()
 }
 
+/// ~/.theta-guardian-monitor/settings.json – shared with the Claude edition of the monitor.
+fn settings_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(home_dir_string())
+        .join(".theta-guardian-monitor")
+        .join("settings.json")
+}
+
+fn read_settings_at(path: &std::path::Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn write_settings_at(path: &std::path::Path, content: &str) -> Result<(), String> {
+    if content.len() > 1_000_000 {
+        return Err("Settings are too large.".into());
+    }
+    serde_json::from_str::<serde_json::Value>(content).map_err(|e| format!("Settings are not valid JSON: {e}"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // write next to the file, then replace it, so a crash never leaves half a file behind
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// The saved node list, or null when nothing has been saved yet.
+#[tauri::command]
+fn load_settings() -> Result<Option<String>, String> {
+    read_settings_at(&settings_path())
+}
+
+#[tauri::command]
+fn save_settings(content: String) -> Result<(), String> {
+    write_settings_at(&settings_path(), &content)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![run_check, local_processes, platform, home_dir])
+        .invoke_handler(tauri::generate_handler![run_check, local_processes, platform, home_dir, load_settings, save_settings])
         .run(tauri::generate_context!())
         .expect("error while running Theta Guardian Monitor");
 }
@@ -185,6 +225,18 @@ mod tests {
             .block_on(run_check(t(&host, "", &key, ""), "echo @@HELLO; uname -s; echo @@END\n".into(), Some(30_000)))
             .unwrap();
         assert!(out.stdout.contains("@@HELLO") && out.stdout.contains("@@END"), "stdout: {} stderr: {}", out.stdout, out.stderr);
+    }
+
+    #[test]
+    fn settings_file_round_trip() {
+        let dir = std::env::temp_dir().join(format!("tgm-test-{}", std::process::id()));
+        let path = dir.join("sub").join("settings.json");
+        assert_eq!(read_settings_at(&path).unwrap(), None);
+        write_settings_at(&path, r#"{"version":1,"nodes":[]}"#).unwrap();
+        write_settings_at(&path, r#"{"version":1,"nodes":[{"id":"a"}]}"#).unwrap();
+        assert_eq!(read_settings_at(&path).unwrap().as_deref(), Some(r#"{"version":1,"nodes":[{"id":"a"}]}"#));
+        assert!(write_settings_at(&path, "not json").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

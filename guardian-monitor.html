@@ -240,6 +240,7 @@ body.multi .settings, body.multi .donate { --fg: var(--c-fg); --muted: var(--c-m
       </div>
     </div>
     <p class="note">Each Guardian Node is queried from this computer over SSH, whether it runs at home or in the cloud. The query is read-only. Settings stay on this computer and are never uploaded.</p>
+    <p class="note" id="sFileNote">Your nodes are saved to ~/.theta-guardian-monitor/settings.json.</p>
     <div class="banner" id="sConfirm" hidden></div>
     <form id="sForm" novalidate>
       <div style="display:grid;gap:14px">
@@ -409,8 +410,55 @@ const LOC = "en-US";
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} if (PERSISTED.has(k)) queuePersist(); },
 };
+
+/* ================= Settings file =================
+   Browser storage is not reliable here: inside Claude the artifact window and the installed app keep
+   separate storage that may be cleared. So the node list lives in a file on this computer, shared by
+   the Claude and the standalone edition. Browser storage stays as a fast cache only. */
+const SETTINGS_DIR = "~/.theta-guardian-monitor", SETTINGS_FILE = SETTINGS_DIR + "/settings.json";
+const PERSISTED = new Set(["gn-nodes", "gn-active", "gn-view"]);
+let settingsFile = null, fileLoaded = false, persistQueued = false;
+function queuePersist() { if (persistQueued) return; persistQueued = true; Promise.resolve().then(() => { persistQueued = false; persistSettings(); }); }
+function fileNote(text, bad) { const el = $("sFileNote"); if (el) { el.textContent = text; el.style.color = bad ? "var(--bad)" : ""; } }
+function cleanNodes(list) {
+  return (Array.isArray(list) ? list : []).map((n) => { const x = { ...BLANK, ...n }; for (const f of Object.keys(BLANK)) x[f] = String(x[f] ?? ""); return x; })
+    .filter((n) => n.id && !Object.keys(validate(n)).length);
+}
+async function readSettingsFile() {
+  try { const txt = await settingsFile.load(); return txt ? tryJSON(txt) : null; }
+  catch (e) { if (/ENOENT|not found|no such|cannot find/i.test(String(e?.message ?? e))) return null; throw e; }
+}
+async function loadSettingsFile() {
+  if (!settingsFile || fileLoaded) return;
+  try {
+    const j = await readSettingsFile();
+    fileLoaded = true;
+    const list = cleanNodes(j?.nodes);
+    if (list.length) {
+      nodes = list; activeId = list.some((n) => n.id === j.active) ? j.active : list[0].id;
+      try { localStorage.setItem("gn-nodes", JSON.stringify(nodes)); localStorage.setItem("gn-active", JSON.stringify(activeId)); } catch (e) {}
+      if (j.view && j.view !== view) setView(j.view);
+      renderChrome(); resetView();
+      fileNote(`Loaded ${list.length} node(s) from ${SETTINGS_FILE}.`);
+    } else if (nodes.length) await persistSettings(); // first run with the file: move the nodes from browser storage into it
+    else fileNote(`Your nodes will be saved to ${SETTINGS_FILE}.`);
+  } catch (e) { fileNote(`Cannot read ${SETTINGS_FILE}: ${e?.message ?? e}`, true); }
+}
+async function persistSettings() {
+  if (!settingsFile) return;
+  try {
+    if (!fileLoaded) { // never overwrite a file that was not read yet: keep the nodes it holds
+      const j = await readSettingsFile(); fileLoaded = true;
+      const known = new Set(nodes.map((n) => n.id));
+      const extra = cleanNodes(j?.nodes).filter((n) => !known.has(n.id));
+      if (extra.length) { nodes = nodes.concat(extra); if (!active()) activeId = nodes[0].id; try { localStorage.setItem("gn-nodes", JSON.stringify(nodes)); } catch (e) {} renderChrome(); }
+    }
+    await settingsFile.save(JSON.stringify({ version: 1, nodes, active: activeId, view }, null, 2));
+    fileNote(`Saved to ${SETTINGS_FILE} · ${new Date().toLocaleTimeString(LOC)}`);
+  } catch (e) { fileNote(`Could not save to ${SETTINGS_FILE}: ${e?.message ?? e}. Use Export to keep a copy.`, true); }
+}
 const fmtInt = (n) => Number(n).toLocaleString(LOC);
 const fmtBytes = (b) => (b / 1024 ** 3).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " GiB";
 function fmtDur(sec) {
@@ -696,6 +744,7 @@ function setBusy(on) {
 }
 async function check() {
   if (!desktop?.childProcess || running) return;
+  if (settingsFile && !fileLoaded) await loadSettingsFile();
   const localCmd = platform === "win32" ? "tasklist /FO CSV /NH" : "ps -axo comm=";
   const localP = desktop.childProcess.exec(localCmd, { timeout: 15000 }).catch((e) => ({ stdout: "", err: e.message }));
   if (view === "multi") { setBusy(true); try { await checkAll(); renderLocal(await localP); } finally { setBusy(false); } return; }
@@ -1067,7 +1116,13 @@ if (!nodes.length) verdict("", "No node set up", "Enter the SSH target and node 
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
   home = await desktop.os.homedir().catch(() => "");
   renderChrome();
+  settingsFile = {
+    load: () => desktop.fs.readFile(SETTINGS_FILE, "utf8"),
+    save: async (s) => { await desktop.fs.mkdir(SETTINGS_DIR, { recursive: true }); await desktop.fs.writeFile(SETTINGS_FILE, s, "utf8"); },
+  };
   const perm = await desktop.permissions.state("full-access").catch(() => "unavailable");
+  if (perm === "granted") await loadSettingsFile();
+  else if (perm === "prompt") fileNote(`Your saved nodes load from ${SETTINGS_FILE} once you allow full access (“Check now”).`);
   if (perm === "unavailable") {
     $("gate").hidden = false; $("gateTitle").textContent = "Full access is not available for this copy.";
     $("gateText").textContent = "Claude grants full access only to artifacts from your own account. Publish the template file of this monitor in your own Claude account and live checks will work. Until then, paste mode is available. Template and instructions: ";
@@ -1075,6 +1130,7 @@ if (!nodes.length) verdict("", "No node set up", "Enter the SSH target and node 
   }
   if (perm === "granted" && nodes.length) { check(); schedule(); }
   else if (nodes.length) verdict("", "Access not granted yet", "“Check now” asks once for full access so the app can run ssh.");
+  else if (perm === "prompt") { verdict("", "Load your saved nodes", "“Check now” asks once for full access and loads your node list."); openSettings(""); }
   else openSettings("");
   $("refresh").onclick = $("cRefresh").onclick = $("mRefresh").onclick = async () => { await check(); schedule(); };
 })();

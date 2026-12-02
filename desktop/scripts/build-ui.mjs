@@ -52,6 +52,11 @@ html = html.slice(0, startAt) + `(async () => {
   platform = await T.invoke("platform").catch(() => "win32");
   home = await T.invoke("home_dir").catch(() => "");
   renderChrome();
+  settingsFile = { // same file as the Claude edition: ~/.theta-guardian-monitor/settings.json
+    load: () => T.invoke("load_settings").catch((e) => { throw new Error(String(e)); }),
+    save: (s) => T.invoke("save_settings", { content: s }).catch((e) => { throw new Error(String(e)); }),
+  };
+  await loadSettingsFile();
   if (nodes.length) { check(); schedule(); }
   else openSettings("");
   $("refresh").onclick = $("cRefresh").onclick = $("mRefresh").onclick = async () => { await check(); schedule(); };
