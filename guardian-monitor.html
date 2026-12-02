@@ -419,8 +419,9 @@ const store = {
    the Claude and the standalone edition. Browser storage stays as a fast cache only. */
 const SETTINGS_DIR = "~/.theta-guardian-monitor", SETTINGS_FILE = SETTINGS_DIR + "/settings.json";
 const PERSISTED = new Set(["gn-nodes", "gn-active", "gn-view"]);
-let settingsFile = null, fileLoaded = false, persistQueued = false;
-function queuePersist() { if (persistQueued) return; persistQueued = true; Promise.resolve().then(() => { persistQueued = false; persistSettings(); }); }
+let settingsFile = null, fileLoaded = false, persistQueued = false, persistChain = Promise.resolve();
+// Saves run one after another, so an older state can never finish last and overwrite a newer one.
+function queuePersist() { if (persistQueued) return; persistQueued = true; Promise.resolve().then(() => { persistQueued = false; persistChain = persistChain.then(persistSettings); }); }
 function fileNote(text, bad) { const el = $("sFileNote"); if (el) { el.textContent = text; el.style.color = bad ? "var(--bad)" : ""; } }
 function cleanNodes(list) {
   return (Array.isArray(list) ? list : []).map((n) => { const x = { ...BLANK, ...n }; for (const f of Object.keys(BLANK)) x[f] = String(x[f] ?? ""); return x; })
@@ -744,7 +745,7 @@ function setBusy(on) {
 }
 async function check() {
   if (!desktop?.childProcess || running) return;
-  if (settingsFile && !fileLoaded) await loadSettingsFile();
+  if (settingsFile && !fileLoaded) { await loadSettingsFile(); if (running) return; } // loading may switch views and start a check itself
   const localCmd = platform === "win32" ? "tasklist /FO CSV /NH" : "ps -axo comm=";
   const localP = desktop.childProcess.exec(localCmd, { timeout: 15000 }).catch((e) => ({ stdout: "", err: e.message }));
   if (view === "multi") { setBusy(true); try { await checkAll(); renderLocal(await localP); } finally { setBusy(false); } return; }
